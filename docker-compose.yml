@@ -1,0 +1,176 @@
+version: "3.8"
+
+services:
+  kafbat-ui:
+    container_name: kafbat-ui
+    image: ghcr.io/kafbat/kafka-ui:latest
+    ports:
+      - "8090:8080"
+    networks:
+      - linkedin-network
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    networks:
+      - linkedin-network
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+
+      KAFKA_LISTENERS: PLAINTEXT://kafka:9092,CONTROLLER://kafka:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      CLUSTER_ID: upWui9q6QLmgJ2EU_k9Ftw   # 👈 paste your generated value here
+
+
+  notification-db:
+    image: postgres
+    container_name: notification-db
+    environment:
+      - POSTGRES_DB=notificationDB
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+    networks:
+      - linkedin-network
+    volumes:
+      - notification-db-data:/var/lib/postgresql
+
+  user-db:
+    image: postgres
+    container_name: user-db
+    environment:
+      - POSTGRES_DB=userDB
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+    networks:
+      - linkedin-network
+    volumes:
+      - user-db-data:/var/lib/postgresql
+
+  posts-db:
+    image: postgres
+    container_name: posts-db
+    environment:
+      - POSTGRES_DB=postsDB
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+    networks:
+      - linkedin-network
+    volumes:
+      - posts-db-data:/var/lib/postgresql
+
+  connections-db:
+    image: neo4j
+    container_name: connections-db
+    environment:
+      - NEO4J_AUTH=neo4j/password #set your username and password
+    ports:
+      - "7474:7474" #HTTP port
+      - "7687:7687" #Bolt port
+    volumes:
+      - connections-db-data:/data #Persist data
+    networks:
+      - linkedin-network
+
+  discovery-server:
+    image: phonsaakshit/linkedin-app/discovery-server
+    container_name: discovery-server
+    networks:
+      - linkedin-network
+    ports:
+      - "8761:8761"
+
+  notification-service:
+    image: phonsaakshit/linkedin-app/notification-service
+    container_name: notification-service
+    networks:
+      - linkedin-network
+    environment:
+      EUREKA_HOST: discovery-server
+      DB_HOST: notification-db
+      KAFKA_HOST: kafka
+    depends_on:
+      - discovery-server
+      - notification-db
+      - kafka
+
+  connection-service:
+    image: phonsaakshit/linkedin-app/connection-service
+    container_name: connection-service
+    networks:
+      - linkedin-network
+    environment:
+      EUREKA_HOST: discovery-server
+      NEO4J_HOST: connections-db
+      KAFKA_HOST: kafka
+    depends_on:
+      - discovery-server
+      - connections-db
+      - kafka
+
+  api-gateway:
+    image: phonsaakshit/linkedin-app/api-gateway
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    networks:
+      - linkedin-network
+    environment:
+      EUREKA_HOST: discovery-server
+    depends_on:
+      - discovery-server
+
+  posts-service:
+    image: phonsaakshit/linkedin-app/posts-service
+    container_name: posts-service
+    networks:
+      - linkedin-network
+    environment:
+      EUREKA_HOST: discovery-server
+      DB_HOST: posts-db
+      KAFKA_HOST: kafka
+    depends_on:
+      - discovery-server
+      - posts-db
+      - kafka
+
+  user-service:
+    image: phonsaakshit/linkedin-app/user-service
+    container_name: user-service
+    networks:
+      - linkedin-network
+    environment:
+      EUREKA_HOST: discovery-server
+      DB_HOST: user-db
+      KAFKA_HOST: kafka
+    depends_on:
+      - discovery-server
+      - user-db
+      - kafka
+
+networks:
+  linkedin-network:
+
+volumes:
+  kafka_data:
+  notification-db-data:
+  user-db-data:
+  posts-db-data:
+  connections-db-data:
